@@ -1,0 +1,13 @@
+C:\Users\tizian\Documents\ChatGPT\Architekturprojekte\Ziegelwand_Robotergreifer\build_scene.py:19: DeprecationWarning: 'Material.use_nodes' is expected to be removed in Blender 6.0
+  m=bpy.data.materials.new(name);m.use_nodes=True
+C:\Users\tizian\Documents\ChatGPT\Architekturprojekte\Ziegelwand_Robotergreifer\build_scene.py:381: DeprecationWarning: 'World.use_nodes' is expected to be removed in Blender 6.0
+  world=scene.world;world.use_nodes=True
+00:04.172  cycles           | WARNING HIPEW initialization failed: Error opening HIP dynamic library
+CYCLES_DEVICES [('NVIDIA GeForce RTX 5070 Ti Laptop GPU', 'CUDA', True), ('Intel Core Ultra 9 275HX', 'CPU', False), ('NVIDIA GeForce RTX 5070 Ti Laptop GPU', 'OPTIX', True), ('Intel(R) Graphics', 'ONEAPI', True)]
+EXPORTED 195 objects 272248 faces
+00:07.579  image.write      | ERROR OpenImageIO write failed: Could not open file "C:\Users\tizian\.thumbnails\large\blender_59084_d3212018620a8a7a22d4b352942c32d1.png.png"
+Info: Saved as "Szene_Arbeitsmodell.blend"
+SCENE_COMPLETE
+Blender 5.2.2 LTS (hash d13f752e3b9c built 2026-09-15 01:37:04)
+
+Blender quit

@@ -1,0 +1,45 @@
+{
+  "file": "Ziegelwand_Robotergreifer.3dm",
+  "bytes": 20174899,
+  "units": "Millimeter",
+  "objects": 195,
+  "layers": 17,
+  "materials": 25,
+  "embedded_textures": 20,
+  "named_views": [
+    "Referenzperspektive",
+    "Gesamtansicht"
+  ],
+  "vertices": 155931,
+  "faces": 272248,
+  "invalid_meshes": [],
+  "open_meshes": [],
+  "bounding_box_mm": [
+    [
+      -733.3058471679688,
+      -124.7573013305664,
+      -18.18239974975586
+    ],
+    [
+      835.9556274414062,
+      591.8196411132812,
+      993.1278076171875
+    ]
+  ],
+  "object_layers": {
+    "01_Wand::Ziegel": 27,
+    "01_Wand::Moertelfugen": 26,
+    "01_Wand::Moertelreste": 39,
+    "01_Wand::Entnommener_Ziegel": 1,
+    "02_Roboter::Greifbacken": 4,
+    "02_Roboter::Beschlaege": 32,
+    "02_Roboter::Greifer": 4,
+    "02_Roboter::Werkzeughalter": 3,
+    "02_Roboter::Bohrer": 20,
+    "02_Roboter::Handgelenk": 13,
+    "02_Roboter::Pneumatik": 3,
+    "02_Roboter::Kabel": 11,
+    "03_Staub::Partikel": 3,
+    "03_Staub::Staubschleier": 9
+  }
+}
