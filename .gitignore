@@ -1,0 +1,4 @@
+# Rhino / Exporter backups
+*.3dmbak
+*.gltfbak
+*.bak
