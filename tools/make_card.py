@@ -23,6 +23,53 @@ from shapely.ops import unary_union
 from shapely import make_valid
 
 
+@njit(cache=True)
+def _grow_regions(Nn, area, adj_ptr, adj_idx, order, cos_max):
+    T = Nn.shape[0]
+    reg = np.full(T, -1, np.int64); out = np.zeros((T, 3)); stack = np.empty(T, np.int64); members = np.empty(T, np.int64)
+    r = 0
+    for s in order:
+        if reg[s] >= 0: continue
+        mx, my, mz = Nn[s, 0] * area[s], Nn[s, 1] * area[s], Nn[s, 2] * area[s]
+        reg[s] = r; top = 0; stack[top] = s; top += 1; nm = 0
+        while top > 0:
+            top -= 1; t = stack[top]; members[nm] = t; nm += 1
+            L = np.sqrt(mx * mx + my * my + mz * mz) + 1e-30
+            for k in range(adj_ptr[t], adj_ptr[t + 1]):
+                u = adj_idx[k]
+                if reg[u] >= 0: continue
+                if (Nn[u, 0] * mx + Nn[u, 1] * my + Nn[u, 2] * mz) / L >= cos_max:
+                    reg[u] = r; stack[top] = u; top += 1
+                    mx += Nn[u, 0] * area[u]; my += Nn[u, 1] * area[u]; mz += Nn[u, 2] * area[u]
+        L = np.sqrt(mx * mx + my * my + mz * mz) + 1e-30
+        for i in range(nm):
+            t = members[i]; out[t, 0] = mx / L; out[t, 1] = my / L; out[t, 2] = mz / L
+        r += 1
+    return out
+
+
+def face_normals(V, F, N, max_angle):
+    """Merge each mesh's triangles into flat faces (neighbours within max_angle of the face's mean direction) and
+    return the face's mean normal for every triangle - so rough or finely tessellated surfaces get one tone."""
+    span = np.ptp(V, axis=0).max() or 1.0
+    q = np.round(V / (span * 1e-7)).astype(np.int64)
+    _, vid = np.unique(q, axis=0, return_inverse=True); vid = vid.ravel()
+    Fw = vid[F]
+    T = len(F)
+    e = np.concatenate([Fw[:, [0, 1]], Fw[:, [1, 2]], Fw[:, [2, 0]]]); e.sort(axis=1)
+    tri = np.tile(np.arange(T), 3)
+    key = e[:, 0] * (vid.max() + 1) + e[:, 1]
+    o = np.argsort(key, kind="stable"); key, tri = key[o], tri[o]
+    same = np.nonzero(key[1:] == key[:-1])[0]
+    a_, b_ = tri[same], tri[same + 1]
+    a_, b_ = np.concatenate([a_, b_]), np.concatenate([b_, a_])
+    o = np.argsort(a_, kind="stable"); a_, b_ = a_[o], b_[o]
+    ptr = np.zeros(T + 1, np.int64); np.add.at(ptr, a_ + 1, 1); ptr = np.cumsum(ptr)
+    A, B, C = V[F[:, 0]], V[F[:, 1]], V[F[:, 2]]
+    area = np.linalg.norm(np.cross(B - A, C - A), axis=1)
+    return _grow_regions(np.ascontiguousarray(N), area, ptr, b_.astype(np.int64), np.argsort(-area), np.cos(np.radians(max_angle)))
+
+
 # ---- exact hidden-surface removal (see visible_pieces) ----
 
 
@@ -112,6 +159,45 @@ def visible_pieces(P2, D, F, idb, tri_piece, near, far, min_area=0.02):
     return out
 
 
+def remove_slivers(geo, width=2.0, keep=()):
+    """Merge every part of a piece that is thinner than `width` px into the neighbouring piece it shares the longest
+    edge with (or drop it if it only borders empty background). Removes hairline slits and spikes where model parts
+    touch or overlap by millimetres, without leaving holes."""
+    from shapely.strtree import STRtree
+    from shapely.geometry import JOIN_STYLE
+    t = width / 2
+    keep = set(keep)
+    keys = [k for k in geo if k not in keep]
+    def polys_only(g):
+        ps = [p for p in getattr(g, "geoms", [g]) if p.geom_type == "Polygon" and not p.is_empty]
+        return unary_union(ps) if ps else Polygon()
+    opened = {k: polys_only(geo[k].buffer(-t, join_style=JOIN_STYLE.mitre, mitre_limit=8).buffer(t, join_style=JOIN_STYLE.mitre, mitre_limit=8).intersection(geo[k])) for k in keys}
+    frags = []
+    for k in keys:
+        rest = geo[k].difference(opened[k])
+        for p in getattr(rest, "geoms", [rest]):
+            if p.geom_type == "Polygon" and p.area > 1e-6: frags.append((k, p))
+    live = [k for k in keys if not opened[k].is_empty]
+    tree = STRtree([opened[k] for k in live])
+    add = {}
+    for owner, f in frags:
+        fb = f.buffer(0.05)
+        best, best_len = None, 0.0
+        for i in tree.query(fb):
+            k = live[i]; L = opened[k].boundary.intersection(fb).length
+            if k == owner: L *= 0.999          # ties go to the neighbour
+            if L > best_len: best, best_len = k, L
+        if best is not None: add.setdefault(best, []).append(f)
+    out = {k: geo[k] for k in keep if k in geo}
+    for k in keys:
+        g = opened[k]
+        if k in add: g = unary_union([g, *add[k]])
+        g = make_valid(g)
+        polys = [p for p in getattr(g, "geoms", [g]) if p.geom_type == "Polygon" and p.area > 0.05]
+        if polys: out[k] = unary_union(polys).simplify(0.02, preserve_topology=True)
+    return out
+
+
 def to_path(geom, fmt="{:.2f}"):
     parts = []
     for p in getattr(geom, "geoms", [geom]):
@@ -177,7 +263,7 @@ def hex2rgb(h):
     h = h.lstrip("#"); return np.array([int(h[i:i+2], 16) for i in (0, 2, 4)], np.uint8)
 
 
-def load(path, view_name):
+def load(path, view_name, hide=()):
     m = rhino3dm.File3dm.Read(path)
     layers = list(m.Layers); by_id = {str(l.Id): l for l in layers}
 
@@ -191,6 +277,7 @@ def load(path, view_name):
     for oi, o in enumerate(m.Objects):
         a = o.Attributes; layer = layers[a.LayerIndex]
         if not a.Visible or not visible(layer): continue
+        if any(re.search(h, layer.FullPath) for h in hide): continue
         g = o.Geometry; t = type(g).__name__
         if t == "Extrusion": meshes = [g.GetMesh(rhino3dm.MeshType.Any)]
         elif t == "Brep": meshes = [f.GetMesh(rhino3dm.MeshType.Any) for f in g.Faces]
@@ -209,6 +296,7 @@ def load(path, view_name):
     vp = nv[0].Viewport
     if not vp.IsParallelProjection: print("warning: view is perspective; rendering it as parallel")
     P = lambda p: np.array([p.X, p.Y, p.Z])
+    load.guids = {oi: str(o.Attributes.Id).replace('-', '') for oi, o in enumerate(m.Objects)}
     return parts, dict(cam=P(vp.CameraLocation), dir=P(vp.CameraDirection), up=P(vp.CameraUp), fr=vp.GetFrustum())
 
 
@@ -224,12 +312,36 @@ def main():
     ap.add_argument("--keep-slot-walls", action="store_true",
                     help="keep the side walls of the short crossing boards (Layer 02/04/06) inside the slots between their ends; "
                          "by default they are left out because, cut by the board below, they read as triangle artefacts")
+    ap.add_argument("--config", help="JSON file with this card's colours: {\"materials\": [[layer regex, name, [face, left, right]], ...], "
+                    "\"hide\": [layer regex, ...], \"background\": colour}; colours as #hex or WHITE/PINK/BG/RED/DARK. "
+                    "Default: the Terra Habita materials below")
+    ap.add_argument("--face-angle", type=float, default=None,
+                    help="merge neighbouring triangles into flat faces up to this angle (deg) before choosing tones; "
+                         "use ~35 for rough or round meshes; 0 = off (default, or the config's face_angle)")
+    ap.add_argument("--stable-ids", action=argparse.BooleanOptionalAction, default=None,
+                    help="name pieces after the Rhino object id (survives reordering/edits in Rhino) instead of the object's "
+                         "position; default: on with --config, off otherwise (keeps the Terra Habita editors' numbering)")
+    ap.add_argument("--min-width", type=float, default=2.0,
+                    help="pieces or parts thinner than this (px at --width) are merged into a neighbour; 0 keeps everything")
     ap.add_argument("--explode", type=float, default=0.0,
                     help="gap in model units (m) between the TES layers Layer 01..07: the top layer stays, each layer below "
                          "moves down one more gap, so a strip of each layer's underside shows (e.g. 0.015)")
     a = ap.parse_args()
 
-    parts, view = load(a.model, a.view)
+    global MATERIALS, BACKGROUND
+    hide, keep_small = [], []
+    if a.config:
+        import json
+        cfg = json.load(open(a.config, encoding="utf-8"))
+        named = {"WHITE": WHITE, "PINK": PINK, "BG": BG, "RED": RED, "DARK": DARK}
+        cc = lambda c: named.get(c, c)
+        MATERIALS = [(rx, name, [cc(c) for c in tones]) for rx, name, tones in cfg["materials"]]
+        if not any(rx in (".*", "") for rx, _, _ in MATERIALS): MATERIALS.append((r".*", "other", [WHITE, PINK, BG]))
+        BACKGROUND = cc(cfg.get("background", BACKGROUND)); hide = cfg.get("hide", [])
+        if a.face_angle is None: a.face_angle = cfg.get("face_angle", 0)
+        keep_small = cfg.get("keep_small", [])
+    parts, view = load(a.model, a.view, hide)
+    if a.stable_ids is None: a.stable_ids = bool(a.config)
     all_objects = np.array(sorted(set(p[3] for p in parts)))   # fixed numbering of pieces, whatever is dropped later
     moved_ids = set()
     if a.explode and a.gap_mode == "shrink":
@@ -315,6 +427,8 @@ def main():
     A, B, C = V[F[:, 0]], V[F[:, 1]], V[F[:, 2]]
     N = np.cross(B - A, C - A); N /= np.linalg.norm(N, axis=1, keepdims=True) + 1e-15
     N[(N @ d) > 0] *= -1
+    if a.face_angle:
+        import time as _t; _t0 = _t.time(); N = face_normals(V, F, N, a.face_angle); print(f"flat faces: {_t.time() - _t0:.1f}s")
     tone = np.where(np.abs(N[:, 2]) > 0.7, 0, np.where(N @ r < 0, 1, 2))
     tri_label = np.array([mat_names.index(mats[o]) for o in owner]) * 3 + tone
     label = np.where(idb >= 0, tri_label[np.maximum(idb, 0)], -1)
@@ -334,6 +448,12 @@ def main():
     # exact vector geometry per piece (no tracing): straight edges, neighbours share identical edges
     import time; t0 = time.time()
     geo = visible_pieces(P2, Dep, F, idb, tri_piece, near, far)
+    if a.min_width > 0:
+        small_ok = {mat_names.index(n) for n in keep_small if n in mat_names}
+        keep = [int(p) for p, l in zip(tri_piece, tri_label) if l // 3 in small_ok]
+        geo = remove_slivers(geo, a.min_width * W / 3508, keep)
+    if os.environ.get('MC_DUMP'):
+        import pickle; pickle.dump(dict(P2=P2, Dep=Dep, F=F, tri_piece=tri_piece, tri_label=tri_label, near=near, far=far, W=W, H=H, idb=idb, mat_names=mat_names, geo=geo, owner=owner, parts_paths=[p[0] for p in parts]), open(os.environ['MC_DUMP'], 'wb'))
     piece_label = {}
     for tp, tl in zip(tri_piece, tri_label): piece_label.setdefault(int(tp), int(tl))
     pieces = {}  # group -> list of (piece id, colour, d)
@@ -348,12 +468,21 @@ def main():
         rings = [np.array(r.coords)[:-1] for p in getattr(g, "geoms", [g]) if p.geom_type == "Polygon" for r in [p.exterior, *p.interiors]]
         regions.append((f"{name}_{['face', 'left', 'right'][t]}", mat_tones[name][t], rings))
     print(f"exact geometry: {len(geo)} pieces in {time.time() - t0:.1f}s")
+    if a.stable_ids:
+        short = {}
+        for oi in all_objects:
+            g = load.guids[int(oi)]; n = 8
+            while g[:n] in short.values(): n += 2
+            short[int(oi)] = g[:n]
+        pid = lambda k: "o" + short[int(all_objects[k // 3])] + "flr"[k % 3]
+    else:
+        pid = lambda k: f"p{k}"
     out = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="148mm" height="{round(148 * H / W)}mm">',
            f'<rect id="background" width="{W}" height="{H}" fill="{BACKGROUND}"/>']
     for gname in sorted(pieces):
         out.append(f'<g id="{gname}">')
         for k, col, d_ in pieces[gname]:
-            out.append(f'<path id="p{k}" fill="{col}" stroke="{col}" stroke-width="0.6" stroke-linejoin="round" fill-rule="evenodd" d="{d_}"/>')
+            out.append(f'<path id="{pid(k)}" fill="{col}" fill-rule="evenodd" d="{d_}"/>')
         out.append('</g>')
     out.append("</svg>")
     open(a.out + ".svg", "w").write("\n".join(out))
@@ -368,7 +497,7 @@ def main():
         sh = page.new_shape()
         for c in polys:
             sh.draw_polyline([pymupdf.Point(x * s, y * sy) for x, y in c] + [pymupdf.Point(c[0][0] * s, c[0][1] * sy)])
-        sh.finish(color=cmyk(col), fill=cmyk(col), width=0.15, even_odd=True, closePath=True, oc=doc.add_ocg(gname))
+        sh.finish(color=None, fill=cmyk(col), even_odd=True, closePath=True, oc=doc.add_ocg(gname))
         sh.commit()
     doc.set_metadata({"title": os.path.basename(a.out), "creator": "make_card.py"})
     doc.save(a.out + ".ai", garbage=3, deflate=True)
