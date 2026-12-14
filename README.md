@@ -22,8 +22,8 @@ Nach einem Push kann es dauern, bis jsDelivr geänderte Dateien ausliefert.
 ## Animation (SPAICR, TerraHabita)
 
 Die Bäume von SPAICR (Ziegel) und TerraHabita (Holzstäbe, Geometrie aus dem TES-Baum) haben eine eingebackene
-glTF-Animation `build_loop` (12,5 s, Endlosschleife): Die Teile fallen einzeln von oben ein, der Baum steht kurz,
-dann heben die Teile einzeln wieder ab. Abgespielt wird sie mit `animation-mixer` aus aframe-extras
+glTF-Animation `build_loop` (12,5 s, Endlosschleife): Der Baum steht zuerst fertig da, dann heben die Teile
+einzeln ab (von oben), fallen danach einzeln wieder von oben ein (von unten nach oben) und der Baum steht wieder. Abgespielt wird sie mit `animation-mixer` aus aframe-extras
 (zusätzliches Script in `spaicr.html` und `terrahabita.html`).
 
 Neu erzeugen (z. B. für andere Farben oder Timing):

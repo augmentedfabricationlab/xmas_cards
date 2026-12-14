@@ -4,7 +4,7 @@ Both trees share the TES tree's frame (Z up, base at z~0.008, same height),
 so the A-Frame pages can keep scale="50 50 50" and position="0 0 -0.1".
 
 Each part carries a baked glTF animation (one clip, "build_loop", 12.5 s):
-pieces drop in one by one -> hold -> pieces lift off one by one -> short pause, looping seamlessly.
+finished tree -> pieces lift off one by one -> pieces drop in one by one -> hold -> short pause, looping seamlessly.
 Play it in A-Frame with aframe-extras: animation-mixer="clip: build_loop; loop: repeat".
 
 usage: python make_trees.py <tree_tes_2.gltf> <out_dir>
@@ -13,8 +13,9 @@ import base64, json, math, sys, os
 import numpy as np
 
 T_LOOP = 12.5
-A0, A1 = 0.3, 5.0        # pieces drop in one after another (bottom up)
-D0, D1 = 7.4, 10.6       # pieces lift off one after another (last placed first)
+# loop starts with the finished tree: hold, lift off one by one (top first), rebuild one by one (bottom up), hold
+D0, D1 = 1.5, 4.7        # pieces lift off one after another (last placed first)
+A0, A1 = 5.5, 10.2       # pieces drop in one after another (bottom up)
 DROP, DUR_IN, DUR_OUT = 0.010, 0.45, 0.45
 
 
@@ -145,21 +146,20 @@ TINY = 1e-4
 
 
 def build_track(t_in, d_in, t_out, d_out, pose_in, pose_rest, pose_out):
-    """pose_in(e)/pose_out(e) -> (pos, quat, scale) for e in [0,1]. Returns times,T,R,S."""
+    """Clip starts with the part in place: rest -> lift off at t_out -> hidden -> drop in at t_in -> rest.
+    pose_in(e)/pose_out(e) -> (pos, quat, scale) for e in [0,1]. Returns times,T,R,S."""
     times, T, R, S = [], [], [], []
 
     def add(t, p):
         if times and t <= times[-1]: t = times[-1] + 1e-4
         times.append(t); T.append(p[0]); R.append(p[1]); S.append([p[2]] * 3)
-    p0 = pose_in(0.0)
-    add(0.0, (p0[0], p0[1], TINY))
-    add(max(t_in - 1e-3, 1e-3), (p0[0], p0[1], TINY))
-    for k in range(NS + 1): add(t_in + d_in * k / NS, pose_in(k / NS))
+    add(0.0, pose_rest)
     add(t_out, pose_rest)
     for k in range(1, NS + 1): add(t_out + d_out * k / NS, pose_out(k / NS))
-    pe = pose_out(1.0)
-    add(T_LOOP, (pe[0], pe[1], TINY))
-    # keep quaternions on one hemisphere so LINEAR slerp takes the short way
+    p0 = pose_in(0.0)
+    add(t_in - 1e-3, (p0[0], p0[1], TINY))
+    for k in range(NS + 1): add(t_in + d_in * k / NS, pose_in(k / NS))
+    add(T_LOOP, pose_rest)
     R = np.array(R)
     for i in range(1, len(R)):
         if np.dot(R[i], R[i - 1]) < 0: R[i] = -R[i]
