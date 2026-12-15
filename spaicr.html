@@ -221,14 +221,14 @@
         <div class="festive-text">
           Season's Greetings<br>
           <span style="font-size: 24px;">and a Happy New Year!</span>
-          <br><span style="font-size: 16px;">From the Professorship of Digital Fabrication TUM</span>
+          <span style="display: block; margin-top: 12px; font-size: 16px;">From the Professorship of Digital Fabrication TUM</span>
         </div>
       </div>
     </div>
 
     <!-- AR SCENE -->
     <a-scene 
-      mindar-image="imageTargetSrc: assets/spaicr/targets_spaicr.mind; uiLoading: no; filterMinCF: 0.0001; filterBeta: 10; warmupTolerance: 5; missTolerance: 5;" 
+      mindar-image="imageTargetSrc: assets/spaicr/targets_spaicr.mind; uiLoading: no; filterMinCF:0.0005; filterBeta: 0.001; missTolerance: 50;" 
       color-space="sRGB" 
       renderer="colorManagement: true, physicallyCorrectLights" 
       vr-mode-ui="enabled: false" 
