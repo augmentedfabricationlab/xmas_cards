@@ -1,6 +1,11 @@
 <html>
   <head>
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!-- start downloads early: libraries, target and model load in parallel -->
+    <link rel="preconnect" href="https://aframe.io" crossorigin>
+    <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+    <link rel="preload" href="assets/spaicr/targets_spaicr.mind" as="fetch" crossorigin>
+    <link rel="preload" href="assets/spaicr/tree_spaicr.gltf" as="fetch" crossorigin>
     <script src="https://aframe.io/releases/1.6.0/aframe.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-aframe.prod.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/aframe-extras@7.5.4/dist/aframe-extras.min.js"></script>
@@ -8,6 +13,31 @@
         async src="//gc.zgo.at/count.js"></script>
 
     <style>
+      /* until MindAR has sized the camera image, show a dark background instead of a small video box */
+      body { background: #111; margin: 0; }
+      body:not(.ar-ready) video { opacity: 0 !important; }
+      body:not(.ar-ready) #scan-instructions { display: none; }
+      /* full-screen loading screen until the camera and tracking are ready */
+      #loading {
+        position: fixed; inset: 0; z-index: 100;
+        display: flex; flex-direction: column; justify-content: center; align-items: center;
+        background: #DE9293; color: #fff; font-family: 'Georgia', serif; text-align: center;
+        transition: opacity 0.6s;
+      }
+      body.ar-ready #loading { opacity: 0; pointer-events: none; }
+      .loader { display: flex; gap: 8px; height: 56px; align-items: flex-end; margin-bottom: 24px; }
+      .loader span {
+        width: 26px; height: 14px; background: #A7312F; border-radius: 2px;
+        animation: stack 1.2s ease-in-out infinite;
+      }
+      .loader span:nth-child(2) { animation-delay: 0.15s; background: #E4494A; }
+      .loader span:nth-child(3) { animation-delay: 0.3s; background: #F9F2F2; }
+      @keyframes stack {
+        0%, 100% { transform: translateY(0); }
+        40% { transform: translateY(-36px); }
+      }
+      .loading-title { font-size: 24px; font-weight: bold; }
+      .loading-hint { font-size: 16px; margin-top: 8px; opacity: 0.85; }
       /* Main Overlay Container */
       #overlay {
         position: absolute;
@@ -104,6 +134,11 @@
     <script>
       document.addEventListener("DOMContentLoaded", function() {
         const sceneEl = document.querySelector('a-scene');
+        sceneEl.addEventListener('arReady', () => document.body.classList.add('ar-ready'));
+        sceneEl.addEventListener('arError', () => {
+          document.querySelector('.loading-title').textContent = 'Camera not available';
+          document.querySelector('#loading-hint').textContent = 'Please allow camera access and reload the page';
+        });
         const target = document.querySelector('#my-target');
         const scanInstructions = document.querySelector('#scan-instructions');
         const greetings = document.querySelector('#greetings');
@@ -166,6 +201,13 @@
   </head>
   <body>
     <!-- UI OVERLAY -->
+    <!-- LOADING SCREEN -->
+    <div id="loading">
+      <div class="loader"><span></span><span></span><span></span></div>
+      <div class="loading-title">Starting camera …</div>
+      <div class="loading-hint" id="loading-hint">Please allow camera access</div>
+    </div>
+
     <div id="overlay">
       <!-- Scanning Instructions -->
       <div id="scan-instructions">
@@ -186,15 +228,12 @@
 
     <!-- AR SCENE -->
     <a-scene 
-      mindar-image="imageTargetSrc: https://cdn.jsdelivr.net/gh/augmentedfabricationlab/xmas_cards@main/assets/spaicr/targets_spaicr.mind; filterMinCF: 0.0001; filterBeta: 10; warmupTolerance: 5; missTolerance: 5;" 
+      mindar-image="imageTargetSrc: assets/spaicr/targets_spaicr.mind; uiLoading: no; filterMinCF: 0.0001; filterBeta: 10; warmupTolerance: 5; missTolerance: 5;" 
       color-space="sRGB" 
       renderer="colorManagement: true, physicallyCorrectLights" 
       vr-mode-ui="enabled: false" 
       device-orientation-permission-ui="enabled: false">
       
-      <a-assets>
-        <a-asset-item id="avatarModel" src="https://cdn.jsdelivr.net/gh/augmentedfabricationlab/xmas_cards@refs/heads/main/assets/spaicr/tree_spaicr.gltf"></a-asset-item>
-      </a-assets>
 
       <a-camera position="0 0 0" look-controls="enabled: false"></a-camera>
       
@@ -203,7 +242,7 @@
           rotation="0 0 0" 
           position="0 0 -0.33" 
           scale="40 40 40" 
-          src="#avatarModel"
+          src="url(assets/spaicr/tree_spaicr.gltf)"
           animation-mixer="clip: build_loop; loop: repeat" 
           animation__rotation="property: rotation; to: 0 0 360; dur: 20000; loop: true; easing: linear">
         </a-gltf-model>

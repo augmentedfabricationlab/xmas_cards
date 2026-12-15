@@ -18,6 +18,7 @@ Doku zu MindAR: https://hiukim.github.io/mind-ar-js-doc/
 Die HTML-Seiten bleiben im Root, weil die QR-Codes auf den gedruckten Karten auf sie zeigen.
 Targets und Modelle werden über jsDelivr aus `main` geladen (`cdn.jsdelivr.net/gh/augmentedfabricationlab/xmas_cards@main/...`).
 Nach einem Push kann es dauern, bis jsDelivr geänderte Dateien ausliefert.
+`spaicr.html` und `terrahabita.html` laden Target und Modell dagegen relativ direkt von GitHub Pages (schneller Start, kein jsDelivr-Cache) und zeigen einen Ladebildschirm, bis Kamera und Tracking bereit sind.
 
 ## Animation (SPAICR, TerraHabita)
 
